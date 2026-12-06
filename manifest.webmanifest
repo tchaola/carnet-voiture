@@ -1,16 +1,1 @@
-{
-  "id": "./",
-  "name": "Carnet Voiture",
-  "short_name": "Carnet Voiture",
-  "description": "Suivi des pleins, consommations, coûts et événements de votre véhicule.",
-  "lang": "fr-FR",
-  "start_url": "./",
-  "scope": "./",
-  "display": "standalone",
-  "background_color": "#f3f6f5",
-  "theme_color": "#0f766e",
-  "icons": [
-    {"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},
-    {"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
-  ]
-}
+{"id":"./","name":"Carnet Voiture","short_name":"Carnet Voiture","start_url":"./","scope":"./","display":"standalone","background_color":"#f3f6f5","theme_color":"#0f766e","icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
