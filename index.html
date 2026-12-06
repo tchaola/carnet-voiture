@@ -73,9 +73,58 @@ async function driveUpload(){if(!driveCfg.token||!driveCfg.fileId)return;if($('d
 
 $('choosePhoto').addEventListener('click',()=>$('galleryPhoto').click());
 [$('pumpPhoto'),$('galleryPhoto')].forEach(inp=>inp.addEventListener('change',e=>{const f=e.target.files[0];if(f)readPumpPhoto(f)}));
-async function readPumpPhoto(file){if(!file.type.startsWith('image/')){$('ocrStatus').textContent='Le fichier choisi n’est pas une image.';return}const url=URL.createObjectURL(file);$('pumpPreview').src=url;$('pumpPreview').style.display='block';$('ocrStatus').textContent='Lecture de la pompe en cours…';try{if(!window.Tesseract)throw Error('module OCR indisponible');const worker=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')$('ocrStatus').textContent='Lecture de la pompe : '+Math.round((m.progress||0)*100)+' %'}});const r=await worker.recognize(file);await worker.terminate();const text=(r.data.text||'').replace(/,/g,'.');$('ocrText').textContent=text;$('ocrDetails').style.display='block';const vals=extractPumpValues(text);let found=[];if(vals.price!=null){$('prixLitre').value=vals.price.toFixed(3);found.push('prix/L '+fmt(vals.price,3)+' €')}if(vals.liters!=null){$('litres').value=vals.liters.toFixed(2);found.push(fmt(vals.liters,2)+' L')}if(vals.total!=null){$('prixTotal').value=vals.total.toFixed(2);found.push('total '+fmt(vals.total,2)+' €')}calc();if(vals.total!=null)$('prixTotal').value=vals.total.toFixed(2);$('ocrStatus').textContent=found.length?'Valeurs proposées : '+found.join(' · ')+'. Vérifiez-les avant d’enregistrer.':'Aucune valeur suffisamment fiable détectée. Vous pouvez saisir les données manuellement.'}catch(err){$('ocrStatus').textContent='Lecture impossible : '+err.message+'. Saisissez les valeurs manuellement.'}finally{setTimeout(()=>URL.revokeObjectURL(url),30000)}}
-function extractPumpValues(text){const lines=text.split(/\n/).map(x=>x.trim()).filter(Boolean),num=s=>{const m=s.match(/(\d{1,4}(?:[.,]\d{1,3})?)/g);return m?m.map(x=>parseFloat(x.replace(',','.'))).filter(Number.isFinite):[]},pick=(rx,min,max)=>{for(const l of lines){if(rx.test(l)){const a=num(l).filter(v=>v>=min&&v<=max);if(a.length)return a[a.length-1]}}return null};let total=pick(/(?:EUR|EURO|€|TOTAL|AMOUNT|MONTANT|PRICE)/i,1,500),liters=pick(/(?:LITR|LITRE|LITER|\bL\b|VOLUME)/i,1,150),price=pick(/(?:\/L|LITRE|LITER|UNIT|PRIX.*L|PRICE.*L)/i,.5,5);const all=lines.flatMap(num);if(price==null)price=all.find(v=>v>=1&&v<=3.5)??null;if(liters==null)liters=all.find(v=>v>=5&&v<=120)??null;if(total==null&&price&&liters){const expected=price*liters;total=all.filter(v=>v>=5&&v<=300).sort((a,b)=>Math.abs(a-expected)-Math.abs(b-expected))[0]??null}if(price==null&&total&&liters)price=total/liters;if(liters==null&&total&&price)liters=total/price;return{price,liters,total}}
-
+async function readPumpPhoto(file){
+ if(!file.type.startsWith('image/')){$('ocrStatus').textContent='Le fichier choisi n’est pas une image.';return}
+ const url=URL.createObjectURL(file);$('pumpPreview').src=url;$('pumpPreview').style.display='block';$('ocrStatus').textContent='Préparation de la photo…';
+ try{
+  if(!window.Tesseract)throw Error('module OCR indisponible');
+  const prepared=await preparePumpImage(file);
+  const worker=await Tesseract.createWorker('fra+eng',1,{logger:m=>{if(m.status==='recognizing text')$('ocrStatus').textContent='Analyse des libellés et chiffres : '+Math.round((m.progress||0)*100)+' %'}});
+  await worker.setParameters({preserve_interword_spaces:'1',tessedit_pageseg_mode:'11'});
+  const r=await worker.recognize(prepared);
+  await worker.terminate();
+  const text=(r.data.text||'').replace(/\r/g,'');
+  $('ocrText').textContent=text;$('ocrDetails').style.display='block';
+  const words=extractOcrWords(r.data);
+  const result=extractPumpValuesV2(words,text);
+  showOcrResult(result);
+ }catch(err){$('ocrStatus').textContent='Lecture impossible : '+err.message+'. Saisissez les valeurs manuellement.'}
+ finally{setTimeout(()=>URL.revokeObjectURL(url),30000)}
+}
+function preparePumpImage(file){return new Promise((resolve,reject)=>{const img=new Image(),u=URL.createObjectURL(file);img.onload=()=>{try{const max=2200,scale=Math.min(2.2,max/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0,c.width,c.height);const im=g.getImageData(0,0,c.width,c.height),d=im.data;for(let i=0;i<d.length;i+=4){const y=.299*d[i]+.587*d[i+1]+.114*d[i+2];const v=Math.max(0,Math.min(255,(y-128)*1.65+128));d[i]=d[i+1]=d[i+2]=v}g.putImageData(im,0,0);URL.revokeObjectURL(u);resolve(c)}catch(e){reject(e)}};img.onerror=()=>reject(Error('image illisible'));img.src=u})}
+function extractOcrWords(data){
+ let out=[];
+ if(Array.isArray(data.words))out=data.words.map(w=>({text:w.text||'',confidence:+w.confidence||0,x0:w.bbox?.x0||0,y0:w.bbox?.y0||0,x1:w.bbox?.x1||0,y1:w.bbox?.y1||0}));
+ if(!out.length&&data.tsv){const rows=data.tsv.split(/\n/).slice(1);out=rows.map(r=>{const c=r.split('\t');return c.length>=12?{text:c[11]||'',confidence:+c[10]||0,x0:+c[6]||0,y0:+c[7]||0,x1:(+c[6]||0)+(+c[8]||0),y1:(+c[7]||0)+(+c[9]||0)}:null}).filter(Boolean)}
+ return out.filter(w=>w.text.trim()&&w.confidence>15);
+}
+function normalizeOcr(s){return (s||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[|]/g,'I').replace(/[^A-Z0-9€.,/ -]/g,' ')}
+function parseOcrNumbers(s){
+ const clean=(s||'').replace(/[Oo]/g,'0').replace(/[Il]/g,'1').replace(/\s/g,'');
+ const m=clean.match(/\d{1,4}(?:[.,]\d{1,3})?/g)||[];
+ return m.map(raw=>{let v=parseFloat(raw.replace(',','.'));return Number.isFinite(v)?{value:v,raw}:null}).filter(Boolean);
+}
+function boxDistance(a,b){const ax=(a.x0+a.x1)/2,ay=(a.y0+a.y1)/2,bx=(b.x0+b.x1)/2,by=(b.y0+b.y1)/2;const dx=Math.max(0,Math.abs(bx-ax)-(a.x1-a.x0+b.x1-b.x0)/2),dy=Math.max(0,Math.abs(by-ay)-(a.y1-a.y0+b.y1-b.y0)/2);return Math.hypot(dx,dy)}
+function extractPumpValuesV2(words,text){
+ const labels={total:[],liters:[],price:[]}, all=[];
+ words.forEach((w,i)=>{const t=normalizeOcr(w.text);parseOcrNumbers(w.text).forEach(n=>all.push({...n,word:w,index:i}));const neighborhood=normalizeOcr(words.slice(Math.max(0,i-2),i+4).map(x=>x.text).join(' '));
+  if(/PRIX DU LITRE|PRIX.*LITRE|EURO.*LITRE|€\s*\/\s*L|PRIX\/L/.test(neighborhood))labels.price.push(w);
+  else if(/VOLUME|LITRES?|LITER|QUANTITE/.test(t))labels.liters.push(w);
+  else if(/TOTAL|MONTANT|A PAYER|PRIX/.test(t))labels.total.push(w);
+ });
+ // Also create candidates from plain OCR text when geometry is unavailable.
+ if(!all.length)parseOcrNumbers(text).forEach((n,i)=>all.push({...n,word:{x0:i*10,y0:0,x1:i*10+5,y1:5,confidence:40},index:i}));
+ const plausible={price:all.filter(n=>n.value>=.5&&n.value<=4),liters:all.filter(n=>n.value>=1&&n.value<=200),total:all.filter(n=>n.value>=1&&n.value<=600)};
+ function labelScore(n,kind){const ls=labels[kind];if(!ls.length)return 0;let best=0;for(const l of ls){const dist=boxDistance(l,n.word),h=Math.max(20,l.y1-l.y0,n.word.y1-n.word.y0),sameRow=Math.abs((l.y0+l.y1-n.word.y0-n.word.y1)/2)<h*1.7,right=n.word.x0>=l.x0;let score=45/(1+dist/(h*2));if(sameRow)score+=25;if(right)score+=8;best=Math.max(best,score)}return best}
+ let best=null;
+ for(const p of plausible.price)for(const l of plausible.liters)for(const t of plausible.total){if(p.index===l.index||p.index===t.index||l.index===t.index)continue;const expected=p.value*l.value,diff=Math.abs(expected-t.value),rel=diff/Math.max(t.value,.01);let score=labelScore(p,'price')+labelScore(l,'liters')+labelScore(t,'total');score+=Math.max(0,100-rel*600);score+=p.word.confidence*.12+l.word.confidence*.08+t.word.confidence*.08;if(p.raw.includes(',')||p.raw.includes('.'))score+=5;if(l.raw.includes(',')||l.raw.includes('.'))score+=3;if(t.raw.includes(',')||t.raw.includes('.'))score+=3;if(!best||score>best.score)best={price:p.value,liters:l.value,total:t.value,expected,diff,rel,score,labelHits:{price:labelScore(p,'price')>20,liters:labelScore(l,'liters')>20,total:labelScore(t,'total')>20}}}
+ if(!best)return{confidence:'low',message:'Aucune combinaison plausible trouvée.',candidates:all.map(x=>x.value)};
+ const hits=Object.values(best.labelHits).filter(Boolean).length;best.confidence=best.rel<=.003&&hits>=2?'high':best.rel<=.02&&hits>=1?'medium':'low';best.candidates=all.map(x=>x.value);return best;
+}
+function showOcrResult(v){
+ if(v.price!=null&&v.liters!=null&&v.total!=null){$('prixLitre').value=v.price.toFixed(3);$('litres').value=v.liters.toFixed(2);$('prixTotal').value=v.total.toFixed(2);calc();$('prixTotal').value=v.total.toFixed(2);checkCoherence();const label=v.confidence==='high'?'✅ Lecture fiable':v.confidence==='medium'?'⚠️ Lecture à vérifier':'🔴 Lecture incertaine';$('ocrStatus').textContent=label+' : '+fmt(v.price,3)+' €/L · '+fmt(v.liters,2)+' L · '+fmt(v.total,2)+' €. Contrôle : '+fmt(v.price,3)+' × '+fmt(v.liters,2)+' = '+fmt(v.expected,2)+' € (écart '+fmt(v.diff,2)+' €). Vérifiez avant d’enregistrer.'}
+ else $('ocrStatus').textContent=(v.message||'Lecture incertaine.')+' Nombres détectés : '+(v.candidates||[]).join(' · ')+'. Saisissez ou corrigez les valeurs manuellement.';
+}
 $('eventDate').value=new Date().toISOString().slice(0,10);
 $('toggleEvent').addEventListener('click',()=>{$('eventForm').style.display='block';$('toggleEvent').style.display='none';$('eventDate').value=new Date().toISOString().slice(0,10)});
 $('cancelEvent').addEventListener('click',()=>{$('eventForm').reset();$('eventForm').style.display='none';$('toggleEvent').style.display='inline-block';$('vehicleFields').style.display='none';$('eventError').textContent=''});
