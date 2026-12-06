@@ -1,18 +1,13 @@
-CARNET VOITURE - PWA OCR V2
+CARNET VOITURE - PWA OCR V3
 
-Publier/remplacer ensemble a la racine GitHub Pages :
-- index.html
-- manifest.webmanifest
-- sw.js
-- icon-192.png
-- icon-512.png
+Mise a jour GitHub Pages : remplacer index.html et sw.js. Les icones et le manifest peuvent rester inchanges, mais ils sont inclus dans le ZIP.
 
-OCR V2 :
-- prétraitement contraste/niveaux de gris
-- OCR français + anglais avec positions
-- recherche des libellés PRIX, VOLUME/LITRES, PRIX DU LITRE
-- association spatiale libellé/valeur
-- classement des combinaisons par cohérence prix/L x litres = total
-- niveaux fiable / à vérifier / incertain
+OCR V3 :
+- OCR automatique de la photo pour localiser les libelles
+- creation de zones distinctes pour total, litres et prix/L
+- quatre pretraitements par zone : original, contraste, seuil noir/blanc, inverse
+- OCR chiffres uniquement dans chaque zone
+- score global par coherence prix/L x litres = total
+- selection manuelle tactile de trois rectangles si l'automatique echoue
 
-Après publication, fermer l'app Android puis la rouvrir. Si l'ancienne version persiste, supprimer le cache du site ou désinstaller/réinstaller la PWA.
+Ordre de selection manuelle : prix total, volume en litres, prix au litre.
