@@ -1,1 +1,1 @@
-V5 : photo facultative, graphique du prix au litre, conservation des cles de stockage local V4. Avant publication, sauvegarder JSON. Google Drive automatique non active tant que la synchronisation complete et sure n est pas terminee.
+V6 Google Drive: premier test manuel de sauvegarde, puis activer option automatique. OAuth mode Test. Garder sauvegarde JSON locale. Ne pas supprimer donnees du navigateur.
