@@ -1,1 +1,1 @@
-Carnet Voiture PWA V4 - saisie rapide manuelle. Pour GitHub Pages, remplacer les fichiers du ZIP a la racine.
+V5 : photo facultative, graphique du prix au litre, conservation des cles de stockage local V4. Avant publication, sauvegarder JSON. Google Drive automatique non active tant que la synchronisation complete et sure n est pas terminee.
